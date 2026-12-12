@@ -1,34 +1,56 @@
 /* LaV CAM ダンス再生（モーション+表情） */
 (()=>{
 const EXPR=['happy','angry','sad','relaxed','surprised','aa','ih','ou','ee','oh','blink','blinkLeft','blinkRight'];
+/* ダンスの一覧。match は端末に追加した曲の名前と照らし合わせる */
+const LIST=[
+  {id:'endless', name:'Endless Sky', dir:'dance/', match:/endless/i},
+  {id:'nostalgia', name:'ノスタルジア', dir:'dance/nostalgia/', match:/ノスタルジア|nostalg/i},
+];
+let useMusic=false, track=-1, cur=LIST[0];
+const title=t=>t.title.normalize('NFC'); /* Macのファイル名は濁点が分かれていることがある */
+const metas={};
 let meta=null, ctx=null, clock=0, last=0, adjust=0, cx=0, frameT=null, prevT=0;
-const data={}, state=new WeakMap();
-const D={on:false};
+const banks={}, bank=()=>banks[cur.id]||(banks[cur.id]={}), state=new WeakMap();
+const D={on:false, current:null, list:LIST};
 async function load(id){
+  const data=bank(), dir=cur.dir, meta=metas[cur.id];
   if(data[id]!==undefined) return;
   data[id]=null;
   try{
-    const r=await fetch(`dance/${id}.bin`); if(!r.ok) throw 0;
+    const r=await fetch(`${dir}${id}.bin`); if(!r.ok) throw 0;
     const b=await r.arrayBuffer(), stride=meta.bones.length*3+3;
     data[id]={m:new Int16Array(b,0,meta.frames*stride), f:new Uint8Array(b,meta.frames*stride*2), stride};
   }catch(e){ delete data[id]; ctx&&ctx.toast('ダンスデータを読み込めませんでした'); }
 }
-D.toggle=async c=>{
+function stop(c){ D.on=false; D.current=null; c.music.pause(); c.members().forEach(restore); c.layout(true); }
+let busy=false;
+D.toggle=async (c,id='endless')=>{
   ctx=c;
-  if(D.on){ D.on=false; ctx.music.pause(); c.members().forEach(restore); c.layout(true); c.refresh(); return; }
+  if(busy) return;
+  if(D.on){ const same=D.current===id; stop(c); if(same) return c.refresh(); }
   if(!c.members().length) return c.toast('先にメンバーを呼び出してください');
-  try{ meta=meta||await (await fetch('dance/meta.json')).json(); }catch(e){ return c.toast('ダンスデータを読み込めませんでした'); }
-  await Promise.all(c.members().map(m=>load(m.id)));
-  D.on=true; clock=0; cx=null; last=performance.now();
-  if(c.music.tracks.length){
-    try{ if(c.music.index<0) await c.music.select(0,false); c.music.el.currentTime=0; await c.music.play(); }catch(e){ c.toast('曲を再生できませんでした'); }
-  }else c.toast('曲がないので、無音で踊ります');
-  c.refresh();
+  busy=true;
+  try{ await start(c,id); } finally{ busy=false; }
 };
+async function start(c,id){
+  cur=LIST.find(d=>d.id===id)||LIST[0];
+  try{ meta=metas[cur.id]=metas[cur.id]||await (await fetch(cur.dir+'meta.json')).json(); }catch(e){ return c.toast('ダンスデータを読み込めませんでした'); }
+  await Promise.all(c.members().map(m=>load(m.id)));
+  D.on=true; D.current=cur.id; clock=0; cx=null; adjust=0; last=performance.now();
+  /* 曲名が合う曲を選ぶ。Endless Sky だけは、名前を変えた曲でも今までどおり使う */
+  const tracks=c.music.tracks, other=t=>LIST.some(d=>d!==cur&&d.match.test(title(t)));
+  let n=tracks.findIndex(t=>cur.match.test(title(t)));
+  if(n<0&&cur.id==='endless') n=c.music.index>=0&&!other(tracks[c.music.index])?c.music.index:tracks.findIndex(t=>!other(t));
+  useMusic=n>=0; track=n;
+  if(useMusic){
+    try{ if(c.music.index!==n) await c.music.select(n,false); c.music.el.currentTime=0; await c.music.play(); }catch(e){ c.toast('曲を再生できませんでした'); }
+  }else{ c.music.pause(); c.toast(`「${cur.name}」の曲を追加すると音が出ます（今は無音で踊ります）`); }
+  c.refresh();
+}
 D.nudge=s=>{ adjust=Math.round((adjust+s)*10)/10; ctx&&ctx.toast(`動きのタイミング ${adjust>0?'+':''}${adjust.toFixed(1)}秒`); };
 function time(){
   const now=performance.now(), dt=Math.min((now-last)/1000,.1); last=now;
-  const el=ctx.music.index>=0?ctx.music.el:null;
+  const el=useMusic&&ctx.music.index>=0?ctx.music.el:null;
   if(el){ clock=el.currentTime; } else clock=(clock+dt)%(meta.frames/meta.fps);
   return Math.max(0,Math.min(clock+adjust,(meta.frames-1)/meta.fps));
 }
@@ -41,7 +63,9 @@ function restore(o){
 /* 毎フレーム、各メンバーの vrm.update の直前に呼ぶ */
 D.apply=(o,cam,view,aspect,ar)=>{
   if(!D.on||!o.vrm) return;
-  const d=data[o.id]; if(!d){ d===undefined&&load(o.id); return; }
+  if(useMusic&&ctx.music.index!==track){ /* 曲が切り替わったら、振り付けがずれるので止める */
+    D.on=false; D.current=null; setTimeout(()=>{ ctx.members().forEach(restore); ctx.layout(true); ctx.refresh(); ctx.toast('曲が変わったのでダンスを止めました'); },0); return; }
+  const data=bank(), d=data[o.id]; if(!d){ d===undefined&&load(o.id); return; }
   const list=ctx.members(), t=time(), fi=t*meta.fps, a=Math.floor(fi), b=Math.min(a+1,meta.frames-1), w=fi-a;
   let s=state.get(o);
   if(!s){
