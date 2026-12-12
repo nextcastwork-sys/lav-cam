@@ -5,6 +5,7 @@ const EXPR=['happy','angry','sad','relaxed','surprised','aa','ih','ou','ee','oh'
 const LIST=[
   {id:'endless', name:'Endless Sky', dir:'dance/', match:/endless/i},
   {id:'nostalgia', name:'ノスタルジア', dir:'dance/nostalgia/', match:/ノスタルジア|nostalg/i},
+  {id:'synclink', name:'SYNC LINK LIVE', dir:'dance/synclink/', match:/sync.?link/i},
 ];
 let useMusic=false, track=-1, cur=LIST[0];
 const title=t=>t.title.normalize('NFC'); /* Macのファイル名は濁点が分かれていることがある */
