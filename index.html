@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>LaV CAM — ARでメンバーと撮影</title>
+<meta name="claude:search" content="VRMで作ったバーチャルアイドル『LaV』のメンバーを3Dで呼び出し、現実の景色に重ねて(疑似AR)写真・動画を撮れるスマホ向けカメラアプリ。ポーズ・表情・チェキ風フレーム・ファンサ・紙吹雪やピンクのダイヤのエフェクト、BGMと歌詞字幕つき。ピンクを基調としたカメラ風UI。VTuberのAR記念撮影アプリのようなもの。">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#1b1226">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<style>
+:root{--pink:#ff5fa2;--ink:#1b1226;--glass:rgba(27,18,38,.72);--line:rgba(255,255,255,.18);--sat:env(safe-area-inset-top,0px);--sab:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:#111;color:#fff;font-family:"Hiragino Sans","Noto Sans JP",system-ui,sans-serif;touch-action:none;user-select:none;-webkit-user-select:none}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+button{font-family:inherit}
+#stage{position:fixed;inset:0;overflow:hidden}
+#stage>*{position:absolute;inset:0;width:100%;height:100%}
+#cam,#bgimg{object-fit:cover;display:none}
+#gl{touch-action:none}
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="bg"></div>
+  <video id="cam" playsinline muted></video>
+  <img id="bgimg" alt="">
+  <canvas id="gl"></canvas>
+</div>
+
+<style>
+.top{position:fixed;left:0;right:0;top:0;padding:calc(var(--sat) + 10px) 12px 10px;display:flex;align-items:center;gap:8px;pointer-events:none;background:linear-gradient(#0009,#0000);z-index:2}
+.top>*{pointer-events:auto}
+.sp{flex:1}
+.pill{background:var(--glass);border:1px solid var(--line);border-radius:999px;padding:6px 12px;font-size:12px;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+.pill b{color:var(--pink)}
+#hint{position:fixed;left:0;right:0;top:calc(var(--sat) + 54px);text-align:center;font-size:12px;color:#fff;text-shadow:0 1px 4px #000a;pointer-events:none;z-index:2}
+#rec{position:fixed;top:calc(var(--sat) + 46px);left:50%;transform:translateX(-50%);display:none;align-items:center;gap:8px;background:#000a;border-radius:999px;padding:6px 14px;font-weight:800;font-size:14px;z-index:4}
+#rec.show{display:flex}
+#rec i{width:10px;height:10px;border-radius:50%;background:#ff3b5c;animation:bl 1s steps(2) infinite}
+@keyframes bl{50%{opacity:.2}}
+#lyric{position:fixed;left:6%;right:6%;bottom:calc(var(--sab) + 272px);text-align:center;pointer-events:none;z-index:3;display:none}
+#lyric.show{display:block}
+#lyric .cur{font-size:24px;font-weight:900;color:#ff2f8a;-webkit-text-stroke:7px #fff;paint-order:stroke fill;text-shadow:0 0 12px #ff5fa2,0 2px 8px #0008;line-height:1.35}
+#lyric .nxt{font-size:14px;font-weight:700;color:#ffe3f1;opacity:.85;text-shadow:0 1px 6px #000;margin-top:4px}
+</style>
+<div class="top">
+  <span data-brand="26"></span>
+  <div class="sp"></div>
+  <div class="pill" id="pill-ar" style="display:none">🌍 AR</div>
+  <div class="pill">編集中 <b id="active-name">—</b></div>
+</div>
+<div id="hint"></div>
+<div id="rec"><i></i><span id="rec-t">00:00</span></div>
+<div id="lyric"><div class="cur" id="lyric-cur"></div><div class="nxt" id="lyric-nxt"></div></div>
+
+<style>
+#dock{position:fixed;left:0;right:0;bottom:0;padding:0 0 calc(var(--sab) + 8px);background:linear-gradient(#0000,#000b 28%);z-index:3}
+.tabs{display:flex;gap:5px;padding:0 10px 6px;overflow-x:auto;scrollbar-width:none;touch-action:pan-x}
+.tabs::-webkit-scrollbar{display:none}
+.tab{flex:0 0 auto;background:var(--glass);color:#fff;border:1px solid var(--line);border-radius:12px;padding:7px 13px;font-size:12px;font-weight:700;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+.tab.on{background:var(--pink);border-color:var(--pink)}
+.panels{height:98px;transition:height .2s,opacity .2s;overflow:hidden}
+#dock.collapsed .panels{height:0;opacity:0}
+.panel{display:none;gap:8px;padding:2px 12px 8px;overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;touch-action:pan-x;scrollbar-width:none}
+.panel::-webkit-scrollbar{display:none}
+.panel.on{display:flex}
+.chip{flex:0 0 auto;min-width:72px;height:88px;border-radius:16px;border:1.5px solid var(--line);background:var(--glass);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;font-size:11px;font-weight:700;padding:6px 8px;position:relative;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+.chip .em{font-size:26px;line-height:1;width:40px;height:40px;border-radius:12px;display:flex;align-items:center;justify-content:center;border:1px solid #fff3}
+.chip.on{border-color:var(--pink);box-shadow:0 0 0 2px #ff5fa255;background:rgba(80,24,60,.85)}
+.chip.title{min-width:110px;max-width:150px}
+.chip.title span:last-child{max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chip.member .av{width:42px;height:42px;border-radius:50%;background:var(--mc);color:#2a1030;font-weight:800;font-size:19px;display:flex;align-items:center;justify-content:center;border:2px solid #fff;opacity:.45}
+.chip.member.in .av{opacity:1}
+.chip.member.on{border-color:var(--mc);box-shadow:0 0 0 2px color-mix(in srgb,var(--mc) 45%,transparent)}
+.chip.member.empty .av{background:#555;color:#ddd}
+.chip .badge{position:absolute;top:6px;right:8px;font-style:normal;font-size:11px;color:#9ff0c8;font-weight:800}
+.chip.member.empty .badge{color:#ffd37a}
+.chip .star{position:absolute;top:4px;left:7px;font-size:12px}
+.btn{flex:0 0 auto;height:44px;min-width:60px;padding:0 14px;border-radius:14px;border:1.5px solid var(--line);background:var(--glass);color:#fff;font-size:13px;font-weight:700}
+.btn.on{background:var(--pink);border-color:var(--pink)}
+#panel-set,#panel-ar{align-items:center}
+#modes{display:flex;justify-content:center;gap:6px;padding:2px 0 6px}
+#modes button{border:1px solid var(--line);background:var(--glass);color:#fff;border-radius:999px;padding:5px 14px;font-size:12px;font-weight:800}
+#modes button.on{background:#fff;color:#7a1f57;border-color:#fff}
+.shutterrow{display:flex;align-items:center;justify-content:space-around;padding:2px 18px 0}
+#thumb{width:52px;height:52px;border-radius:14px;border:2px solid #fff;background:#fff2 center/cover;display:flex;align-items:center;justify-content:center;font-size:20px}
+#shutter{width:76px;height:76px;border-radius:50%;border:5px solid #fff;background:var(--pink);box-shadow:0 0 0 4px #0006,0 4px 16px #0008;position:relative;transition:background .15s,border-radius .15s}
+#shutter:active{transform:scale(.94)}
+#shutter.video{background:#ff3b5c}
+#shutter.recording{border-radius:22px;background:#ff3b5c}
+#timer-badge{position:absolute;right:-6px;top:-6px;background:#fff;color:var(--ink);border-radius:50%;min-width:22px;height:22px;font-size:12px;font-weight:800;display:flex;align-items:center;justify-content:center}
+#timer-badge:empty{display:none}
+#btn-flip{width:52px;height:52px;border-radius:50%;border:2px solid var(--line);background:var(--glass);color:#fff;font-size:22px}
+#flash{position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none;transition:opacity .15s;z-index:6}
+#flash.on{opacity:.85;transition:none}
+#count{position:fixed;inset:0;display:none;align-items:center;justify-content:center;font-size:140px;font-weight:900;color:#fff;text-shadow:0 4px 30px #000a;pointer-events:none;z-index:6}
+#count.show{display:flex}
+</style>
+<div id="dock">
+  <div class="tabs" id="tabs">
+    <button class="tab on" data-tab="member">メンバー</button>
+    <button class="tab" data-tab="pose">ポーズ</button>
+    <button class="tab" data-tab="expr">表情</button>
+    <button class="tab" data-tab="fan">💗 ファン</button>
+    <button class="tab" data-tab="live">🎵 ライブ</button>
+    <button class="tab" data-tab="shoot">🖼 撮影</button>
+    <button class="tab" data-tab="ar">🌍 AR</button>
+    <button class="tab" data-tab="bg">背景</button>
+    <button class="tab" data-tab="set">配置</button>
+  </div>
+  <div class="panels">
+    <div class="panel on" id="panel-member"></div>
+    <div class="panel" id="panel-pose"></div>
+    <div class="panel" id="panel-expr"></div>
+    <div class="panel" id="panel-fan"></div>
+    <div class="panel" id="panel-live"></div>
+    <div class="panel" id="panel-shoot"></div>
+    <div class="panel" id="panel-ar"></div>
+    <div class="panel" id="panel-bg"></div>
+    <div class="panel" id="panel-set">
+      <button class="btn" id="rot-l">⟲ 左へ</button>
+      <button class="btn" id="rot-r">右へ ⟳</button>
+      <button class="btn" id="size-dn">－ 小さく</button>
+      <button class="btn" id="size-up">＋ 大きく</button>
+      <button class="btn" id="t-look">👀 カメラ目線</button>
+      <button class="btn" id="t-shadow">🌑 影</button>
+      <button class="btn" id="reset">↺ 並べ直す</button>
+    </div>
+  </div>
+  <div id="modes"><button data-mode="photo" class="on">📷 写真</button><button data-mode="video">🎥 動画</button></div>
+  <div class="shutterrow">
+    <button id="thumb" aria-label="アルバム">🖼</button>
+    <button id="shutter" aria-label="撮影"><span id="timer-badge"></span></button>
+    <button id="btn-flip" aria-label="カメラ切替">🔄</button>
+  </div>
+</div>
+
+<style>
+#welcome{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;background:radial-gradient(120% 80% at 50% 0%,#ff9ccb55,#0000 60%),linear-gradient(160deg,#2b1a4a,#5a2a86 55%,#d13a9a);z-index:5;overflow:auto;touch-action:pan-y}
+#welcome.hide{display:none}
+.card{max-width:360px;text-align:center}
+.logo{display:flex;justify-content:center;margin:0 0 6px;animation:float 3.5s ease-in-out infinite}
+@keyframes float{50%{transform:translateY(-6px)}}
+.card .slogan{margin:0 0 4px;font-size:13px;letter-spacing:.2em;color:#ffd0e6}
+.card .sub{font-size:20px;font-weight:900;letter-spacing:.14em;margin:2px 0 10px}
+.card p{margin:8px 0;line-height:1.7;font-size:14px;color:#fde9f3}
+.card .note{font-size:12px;color:#ffd0e6cc;background:#0003;border-radius:12px;padding:10px 12px;text-align:left}
+.big{display:block;width:100%;margin-top:14px;padding:15px;border-radius:16px;border:0;font-size:16px;font-weight:800;background:#fff;color:#7a1f57}
+.big.sub2{background:#0003;color:#fff;border:1px solid #fff5}
+#loading{position:fixed;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;gap:14px;background:#000a;z-index:8}
+#loading.show{display:flex}
+.spin{width:44px;height:44px;border-radius:50%;border:4px solid #fff4;border-top-color:var(--pink);animation:sp 1s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+#toast{position:fixed;left:50%;bottom:calc(var(--sab) + 330px);transform:translate(-50%,10px);max-width:88%;background:#000d;color:#fff;border-radius:12px;padding:9px 14px;font-size:13px;line-height:1.5;opacity:0;transition:.2s;pointer-events:none;z-index:9;text-align:center}
+#toast.show{opacity:1;transform:translate(-50%,0)}
+.overlay{position:fixed;inset:0;background:#000e;display:none;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:calc(var(--sat) + 12px) 16px calc(var(--sab) + 14px);z-index:7;touch-action:auto}
+.overlay.show{display:flex}
+#result-img,#result-vid{max-width:100%;max-height:calc(100% - 120px);border-radius:14px;box-shadow:0 8px 40px #000;-webkit-touch-callout:default;user-select:auto;-webkit-user-select:auto}
+.rhint{font-size:12px;color:#ffd0e6}
+.ractions{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+.ractions .btn{height:48px;min-width:88px}
+.ractions .btn.main{background:var(--pink);border-color:var(--pink)}
+#album{justify-content:flex-start;gap:10px;overflow:auto}
+#album h3{margin:0;font-size:16px}
+#album-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;width:100%;max-width:520px}
+#album-grid button{aspect-ratio:3/4;border:2px solid var(--line);border-radius:12px;background:#fff1 center/cover;position:relative;padding:0}
+#album-grid button i{position:absolute;right:6px;bottom:4px;font-style:normal;font-size:16px;text-shadow:0 1px 4px #000}
+#ask .box{width:100%;max-width:420px;background:#2a1a3e;border:1px solid var(--line);border-radius:18px;padding:16px;display:flex;flex-direction:column;gap:10px}
+#ask h3{margin:0;font-size:16px}
+#ask textarea,#ask input[type=text]{width:100%;background:#120a1c;color:#fff;border:1px solid var(--line);border-radius:12px;padding:10px;font-size:15px;font-family:inherit;user-select:text;-webkit-user-select:text;touch-action:auto}
+#ask textarea{height:180px;resize:none}
+#ask .hint{font-size:12px;color:#ffd0e6cc;line-height:1.6}
+</style>
+<div id="welcome"><div class="card">
+  <div class="logo" id="welcome-logo"></div>
+  <div class="slogan">ラブいミライ、動き出す</div>
+  <div class="sub">C A M</div>
+  <p>好きなメンバーを呼び出して、<br>現実の景色に浮かべて、写真も動画も一緒に。</p>
+  <button class="big" id="welcome-pick">VRMファイルを選ぶ（複数OK）</button>
+  <button class="big sub2" id="welcome-cam">📷 先にカメラを試す</button>
+  <p class="note">VRM・音楽・写真はこの端末の中だけで使われ、どこにも送信されません。一度読み込むと次回から自動で呼び出せます。ファイル名に chika / fuka / konomi / mitsuki / nagisa（または名前）が入っていれば、誰かを自動で判別します。</p>
+</div></div>
+<div id="loading"><div class="spin"></div><div id="loading-msg">読み込み中…</div></div>
+<div id="toast"></div>
+<div id="flash"></div><div id="count"></div>
+
+<div class="overlay" id="result">
+  <img id="result-img" alt="撮影した写真">
+  <video id="result-vid" controls playsinline loop style="display:none"></video>
+  <div class="rhint">保存できないときは、写真を長押ししてください</div>
+  <div class="ractions">
+    <button class="btn main" id="btn-save">保存</button>
+    <button class="btn" id="btn-share">共有</button>
+    <button class="btn" id="btn-del">🗑 削除</button>
+    <button class="btn" id="btn-close">閉じる</button>
+  </div>
+</div>
+<div class="overlay" id="album">
+  <h3>💗 アルバム <span id="album-n" style="font-size:12px;opacity:.7"></span></h3>
+  <div id="album-grid"></div>
+  <div class="ractions"><button class="btn" id="album-close">閉じる</button></div>
+</div>
+<div class="overlay" id="ask">
+  <div class="box">
+    <h3 id="ask-title"></h3>
+    <input type="text" id="ask-input">
+    <textarea id="ask-text"></textarea>
+    <div class="hint" id="ask-hint"></div>
+    <div class="ractions">
+      <button class="btn" id="ask-file">📁 ファイルから</button>
+      <button class="btn" id="ask-cancel">キャンセル</button>
+      <button class="btn main" id="ask-ok">OK</button>
+    </div>
+  </div>
+</div>
+<input type="file" id="file-vrm" accept=".vrm,model/gltf-binary,application/octet-stream" multiple hidden>
+<input type="file" id="file-photo" accept="image/*" hidden>
+<input type="file" id="file-audio" accept="audio/*,.mp3,.m4a,.wav,.ogg,.aac,.flac" multiple hidden>
+<input type="file" id="file-text" accept=".lrc,.txt,text/plain" hidden>
+<script src="app.js"></script>
+</body>
+</html>
