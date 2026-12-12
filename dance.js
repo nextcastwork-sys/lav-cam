@@ -40,7 +40,9 @@ async function start(c,id){
   /* 曲名が合う曲を選ぶ。Endless Sky だけは、名前を変えた曲でも今までどおり使う */
   const tracks=c.music.tracks, other=t=>LIST.some(d=>d!==cur&&d.match.test(title(t)));
   let n=tracks.findIndex(t=>cur.match.test(title(t)));
-  if(n<0&&cur.id==='endless') n=c.music.index>=0&&!other(tracks[c.music.index])?c.music.index:tracks.findIndex(t=>!other(t));
+  /* サイトに入っている曲（url あり）は、代わりの曲にしない */
+  const mine=t=>!t.url&&!other(t);
+  if(n<0&&cur.id==='endless') n=c.music.index>=0&&mine(tracks[c.music.index])?c.music.index:tracks.findIndex(mine);
   useMusic=n>=0; track=n;
   if(useMusic){
     try{ if(c.music.index!==n) await c.music.select(n,false); c.music.el.currentTime=0; await c.music.play(); }catch(e){ c.toast('曲を再生できませんでした'); }
