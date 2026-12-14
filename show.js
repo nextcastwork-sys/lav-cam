@@ -1,4 +1,4 @@
-/* LaV CAM おまかせ演出 と 推しおみくじ */
+/* LaV CAM おまかせ演出 */
 (()=>{
 const app=()=>window.__chika, pick=a=>a[Math.floor(Math.random()*a.length)];
 const inScene=()=>app().members.filter(m=>m.inScene&&m.vrm);
@@ -55,50 +55,5 @@ Show.toggle=()=>{
 btn=chip(document.querySelector('#panel-stage'),'🎬','おまかせ演出',Show.toggle);
 document.querySelector('#panel-stage').prepend(btn);
 
-/* ---- 推しおみくじ ---- */
-const LUCK=['超大吉','大吉','中吉','吉'];
-const WORDS=[
- '緊張しても大丈夫。最初の一歩を踏み出せたことが、もうすごいよ。',
- '今日のあなたの笑顔、まわりを明るくするよ。まずは一回、ニッコリ！',
- 'うまくできない日は、伸びる前の日。あせらずいこう。',
- '気になることは聞いてみよう。質問した人から、道がひらくよ。',
- '好きなことを好きと言える人は、強い。その気持ちを大事にしてね。',
- '一人じゃないよ。隣の人に声をかけると、いいことがあるかも。',
- '昨日より1ミリ進めたら、今日は成功！',
- 'あなたの「やってみたい」を、わたしは応援してる。',
-];
-const ACTION=[['jump','ジャンプ'],['heart','ハート投げ'],['spin','くるりん'],['clap','拍手'],['cheer','コール']];
-const style=document.createElement('style');
-style.textContent=`#kuji{position:fixed;inset:0;z-index:20;display:none;align-items:center;justify-content:center;background:rgba(10,4,24,.72);padding:20px}
-#kuji .card{width:100%;max-width:320px;background:#fff;color:#2b1b3d;border-radius:22px;padding:20px;text-align:center;border:6px solid var(--c,#ff5fa2)}
-#kuji .luck{font-size:30px;font-weight:800;color:var(--c,#ff5fa2)}
-#kuji img{display:block;margin:8px auto;max-width:90%;max-height:90px}
-#kuji .who{font-size:20px;font-weight:700}
-#kuji .card p{margin:12px 0;line-height:1.7;font-size:15px;color:#2b1b3d;text-shadow:none;opacity:1}
-#kuji small{display:block;color:#6b5b7d;margin-bottom:10px}
-#kuji button{display:block;width:100%;margin-top:8px;padding:12px;border-radius:999px;border:0;font-weight:700;font-size:15px;background:#eee7f4;color:#2b1b3d}
-#kuji button.main{background:#e8468c;color:#fff}`;
-document.head.appendChild(style);
-const box=document.createElement('div'); box.id='kuji'; box.setAttribute('role','dialog'); box.setAttribute('aria-modal','true'); document.body.appendChild(box);
-let timer=0;
-const close=()=>{clearInterval(timer); box.style.display='none';};
-box.onclick=e=>{if(e.target===box) close();};
-function draw(){
-  clearInterval(timer); box.style.display='flex';
-  const all=app().members; let i=0;
-  box.innerHTML='<div class="card"><div class="luck">？</div><div class="who"></div></div>';
-  const who=box.querySelector('.who'), card=box.querySelector('.card');
-  timer=setInterval(()=>{ const m=all[i%all.length]; who.textContent=m.def.name; card.style.setProperty('--c',m.def.color); if(++i>12){clearInterval(timer); result(pick(all));} },100);
-}
-function result(m){
-  const [id,label]=pick(ACTION);
-  box.innerHTML=`<div class="card" style="--c:${m.def.color}"><div class="luck">${pick(LUCK)}</div><img src="logo/${m.id}.png" alt=""><div class="who">${m.def.name}</div><p>${pick(WORDS)}</p><small>ラッキーアクション：${label}</small></div>`;
-  const card=box.firstChild, add=(text,cls,fn)=>{const b=document.createElement('button'); b.textContent=text; b.className=cls; b.onclick=fn; card.appendChild(b);};
-  if(m.available) add(`${m.def.name}と撮る`,'main',async()=>{ close(); if(!m.inScene) await app().addToScene(m,true); if(!m.inScene) return;
-    app().setActive(m); if(window.LavEmote) setTimeout(()=>LavEmote.run('act',id,[m]),600); });
-  else { const s=document.createElement('small'); s.textContent=`${m.def.name}のVRMを読み込むと、一緒に撮れます`; card.appendChild(s); }
-  add('もう一回ひく','',draw); add('とじる','',close);
-}
-chip(document.querySelector('#panel-kuji'),'🔮','おみくじをひく',draw);
 window.LavShow=Show;
 })();
